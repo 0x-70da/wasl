@@ -34,9 +34,13 @@ func run(logger *slog.Logger) error {
 	if apiKey == "" {
 		return errors.New("WASL_API_KEY is required")
 	}
-	pubKey, err := api.ParseDevicePublicKey(os.Getenv("WASL_DEVICE_PUBKEY"))
-	if err != nil {
-		return err
+	var pubKey []byte
+	if raw := os.Getenv("WASL_DEVICE_PUBKEY"); raw != "" {
+		parsed, err := api.ParseDevicePublicKey(raw)
+		if err != nil {
+			return err
+		}
+		pubKey = parsed
 	}
 	webhookURL := strings.TrimSpace(os.Getenv("WASL_WEBHOOK_URL"))
 	webhookSecret := os.Getenv("WASL_WEBHOOK_SECRET")
