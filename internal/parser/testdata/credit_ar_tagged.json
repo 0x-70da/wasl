@@ -1,0 +1,13 @@
+{
+  "name": "credit_ar_tagged",
+  "synthetic": true,
+  "text": "تم استلام مبلغ ٢٥٠٫٣٤ ج.م من محمود حسن. المرجع: WSL42",
+  "want": {
+    "status": "parsed",
+    "direction": "credit",
+    "amount": "250.34",
+    "currency": "EGP",
+    "sender_hint": "محمود حسن",
+    "reference_candidate": "WSL42"
+  }
+}

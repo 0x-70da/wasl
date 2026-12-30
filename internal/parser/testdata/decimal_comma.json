@@ -1,0 +1,12 @@
+{
+  "name": "decimal_comma",
+  "synthetic": true,
+  "text": "Received 99,95 EGP from Karim",
+  "want": {
+    "status": "parsed",
+    "direction": "credit",
+    "amount": "99.95",
+    "currency": "EGP",
+    "sender_hint": "Karim"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "name": "credit_en_tagged",
+  "synthetic": true,
+  "text": "You received 100.07 EGP from Ahmed Ali. Ref: WSL12",
+  "want": {
+    "status": "parsed",
+    "direction": "credit",
+    "amount": "100.07",
+    "currency": "EGP",
+    "sender_hint": "Ahmed Ali",
+    "reference_candidate": "WSL12"
+  }
+}

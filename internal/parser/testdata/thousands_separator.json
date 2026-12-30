@@ -1,0 +1,13 @@
+{
+  "name": "thousands_separator",
+  "synthetic": true,
+  "text": "Received 1,234.56 EGP from Mona; Ref WSL88",
+  "want": {
+    "status": "parsed",
+    "direction": "credit",
+    "amount": "1234.56",
+    "currency": "EGP",
+    "sender_hint": "Mona",
+    "reference_candidate": "WSL88"
+  }
+}

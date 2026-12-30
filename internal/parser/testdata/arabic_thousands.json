@@ -1,0 +1,12 @@
+{
+  "name": "arabic_thousands",
+  "synthetic": true,
+  "text": "وصلتك ١٬٢٣٤٫٥٦ ج.م من نور",
+  "want": {
+    "status": "parsed",
+    "direction": "credit",
+    "amount": "1234.56",
+    "currency": "EGP",
+    "sender_hint": "نور"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "whole_pound_no_reference",
+  "synthetic": true,
+  "text": "You received 300 EGP from Hany",
+  "want": {
+    "status": "parsed",
+    "direction": "credit",
+    "amount": "300.00",
+    "currency": "EGP",
+    "sender_hint": "Hany"
+  }
+}

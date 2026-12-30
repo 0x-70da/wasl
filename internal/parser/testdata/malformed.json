@@ -1,0 +1,8 @@
+{
+  "name": "malformed",
+  "synthetic": true,
+  "text": "InstaPay notification [unavailable]",
+  "want": {
+    "status": "unparsed"
+  }
+}
