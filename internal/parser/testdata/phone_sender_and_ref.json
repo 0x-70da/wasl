@@ -1,0 +1,13 @@
+{
+  "name": "phone_sender_and_ref",
+  "synthetic": true,
+  "text": "Received 45.10 EGP from 01012345678. Tag: WSL-09",
+  "want": {
+    "status": "parsed",
+    "direction": "credit",
+    "amount": "45.10",
+    "currency": "EGP",
+    "sender_hint": "01012345678",
+    "reference_candidate": "WSL-09"
+  }
+}
