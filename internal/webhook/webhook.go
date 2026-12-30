@@ -397,9 +397,12 @@ func (d *Dispatcher) Run(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if err != nil {
+		if err != nil && !errors.Is(err, context.Canceled) {
 			return err
 		}
+		// context.Canceled here means Wake() interrupted the idle sleep:
+		// loop around and deliver immediately. (Regression: returning on
+		// wake-cancel killed the dispatcher after the first enqueue.)
 	}
 }
 

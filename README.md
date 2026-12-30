@@ -1,8 +1,11 @@
 # Wasl (وصل)
 
-Status: **in progress** (2026-12-30). MVP-1 backend merged; MVP-2 Android
-agent (`android/`) in review. Backend is Go stdlib only, no external modules;
-the agent is Kotlin with zero AndroidX/third-party runtime dependencies.
+Status: **in progress** (2026-12-30). MVP-1 backend and MVP-2 Android
+agent (`android/`) merged; MVP-3 TypeScript SDK (`sdk/typescript/`, npm
+package `wasl-pay`, not yet published) in review. Backend is Go stdlib
+only, no external modules; the agent is Kotlin with zero
+AndroidX/third-party runtime dependencies; the SDK has zero runtime
+dependencies (Node >= 18).
 MIT, self-host first, no SMS in v1, **InstaPay only** in v1 (Vodafone Cash later).
 
 ## Honest limits
@@ -38,6 +41,9 @@ internal/testutil     deterministic clock/sleeper helpers for tests
 android/              Kotlin agent: notification listener, Keystore-wrapped
                       Ed25519 identity, SQLite offline queue, JobScheduler
                       upload with backoff (see android/README.md)
+sdk/typescript/       npm package `wasl-pay`: typed client (intents, review
+                      queue), webhook signature verification, money helpers
+                      (see sdk/typescript/README.md)
 ```
 
 **Storage justification (stdlib-only):** `internal/store` defines a `Store`
@@ -139,7 +145,7 @@ export WASL_WEBHOOK_URL="https://merchant.example.com/wasl/webhook"
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/v1/health` | Liveness |
-| `POST` | `/v1/intents` | Create intent (`Idempotency-Key` + `external_ref`) |
+| `POST` | `/v1/intents` | Create intent (`Idempotency-Key` + `external_ref`); whole-pound amounts get a tag applied (`"500.00"` → payable 500.37), a pre-tagged fraction is respected as the tag |
 | `GET` | `/v1/intents/{id}` | Get intent |
 | `POST` | `/v1/intents/{id}/cancel` | Cancel pending intent (starts tag cooldown) |
 | `POST` | `/v1/events` | Ingest signed device notification |
