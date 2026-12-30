@@ -1,0 +1,15 @@
+services:
+  wasl:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    env_file:
+      - .env
+    environment:
+      WASL_ADDR: ":8080"
+      WASL_DATA: "/data/state.json"
+    volumes:
+      - wasl-data:/data
+volumes:
+  wasl-data:

@@ -1,0 +1,12 @@
+.git
+.github
+android
+sdk
+docs
+mvp
+data
+.env
+*.apk
+*.md
+**/node_modules
+**/dist
