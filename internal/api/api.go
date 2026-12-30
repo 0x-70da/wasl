@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -279,13 +280,24 @@ func (s *Server) handleCreateIntent(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
+		// The payer-visible amount must carry the tag: a whole-pound request
+		// becomes base+tag (e.g. "500.00" -> 50037 piasters, tag "37").
+		// A request that already has a fraction keeps it (fraction == tag).
+		effectiveAmount := amount
+		if mode == model.TaggingModeAmountTag && amount%100 == 0 {
+			tagValue, terr := strconv.Atoi(tag)
+			if terr != nil {
+				return terr
+			}
+			effectiveAmount = amount + int64(tagValue)
+		}
 		created = &model.Intent{
 			ID:             model.NewID("intent"),
 			ExternalRef:    req.ExternalRef,
 			IdempotencyKey: idemKey,
 			Provider:       req.Provider,
 			Currency:       currency,
-			Amount:         amount,
+			Amount:         effectiveAmount,
 			BaseAmount:     amount - amount%100,
 			Tag:            tag,
 			TaggingMode:    mode,
@@ -743,7 +755,11 @@ func (s *Server) handleConfirmReview(w http.ResponseWriter, r *http.Request) {
 	}
 	if match != nil {
 		if err := s.st.Update(func(st *store.State) error {
-			_, err := s.cfg.Dispatcher.Prepare(st, "payment.confirmed", match.ID, match)
+			// Same payload shape as automatic matches (matching.Engine):
+			// {intent, match, event_id, late_match}.
+			_, err := s.cfg.Dispatcher.Prepare(st, "payment.confirmed", match.ID, map[string]any{
+				"intent": intent, "match": match, "event_id": match.EventID, "late_match": intent.LateMatch,
+			})
 			return err
 		}); err != nil {
 			s.logger.Warn("webhook_enqueue_failed", "review_id", id, "error", err)

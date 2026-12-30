@@ -99,9 +99,14 @@ func NewReferenceCode() string {
 	return "WSL-" + strings.ToUpper(hex.EncodeToString(b[:]))
 }
 
-// AllocateTag assigns a random free tag in [TagMin, TagMax] for
+// AllocateTag assigns a free tag in [TagMin, TagMax] for
 // (provider, baseAmount). Tagged amounts are only allocated when the provider
 // supports fractional amounts; otherwise tagging mode is reference_only.
+// If the requested amount already carries a fractional part, that fraction
+// IS the tag: it is used as-is when free, and allocation fails with
+// ErrTagExhausted when another intent holds it. For a whole-pound amount a
+// random free tag is assigned and the caller must set the intent amount to
+// baseAmount+tag so the payer-visible amount matches the tag.
 func (e *Engine) AllocateTag(st *store.State, provider string, amount int64, now time.Time) (tag, referenceCode, mode string, err error) {
 	p, ok := model.LookupProvider(provider)
 	if !ok {
@@ -129,6 +134,13 @@ func (e *Engine) AllocateTag(st *store.State, provider string, amount int64, now
 				occupied[it.Tag] = true
 			}
 		}
+	}
+	if frac := amount % 100; frac != 0 {
+		t := formatTag(int(frac))
+		if int(frac) < e.cfg.TagMin || int(frac) > e.cfg.TagMax || occupied[t] {
+			return "", "", "", ErrTagExhausted
+		}
+		return t, referenceCode, model.TaggingModeAmountTag, nil
 	}
 	var free []string
 	for n := e.cfg.TagMin; n <= e.cfg.TagMax; n++ {

@@ -224,3 +224,51 @@ func TestDeadAfterExhaustion(t *testing.T) {
 		t.Fatalf("expected dead after 3 attempts, got %+v", got)
 	}
 }
+
+// Regression (MVP-3): Run must survive Wake() interrupting its idle sleep.
+// Previously the wake-cancel context error terminated Run, so the first
+// enqueued delivery was never sent.
+func TestRunDeliversAfterWake(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		hits.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	st, err := store.Open(filepath.Join(t.TempDir(), "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := New(Config{
+		URL: srv.URL, Secret: testSecret, AllowPrivate: true,
+		IdlePoll: 30 * time.Second, // long idle: only Wake can deliver promptly
+	}, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- d.Run(ctx) }()
+	time.Sleep(100 * time.Millisecond) // let Run reach idle sleep
+	if _, err := d.Enqueue("payment.confirmed", "match_1", map[string]any{"ok": true}); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for hits.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if hits.Load() != 1 {
+		t.Fatalf("webhook hits = %d, want 1 (dispatcher died on wake?)", hits.Load())
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil && !errors.Is(err, context.Canceled) {
+			t.Fatalf("Run returned %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Run did not stop after cancel")
+	}
+}

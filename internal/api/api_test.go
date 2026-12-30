@@ -683,3 +683,48 @@ func TestDeviceRegistration(t *testing.T) {
 		t.Fatalf("unregistered event: got %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+// Regression (MVP-3): a whole-pound create must return the payer-visible
+// tagged amount (base+tag), and a pre-tagged fraction must become the tag.
+func TestWholeAmountGetsTagApplied(t *testing.T) {
+	h := newHarness(t, nil)
+	rec := h.request(http.MethodPost, "/v1/intents",
+		map[string]any{"external_ref": "order-whole", "provider": "instapay", "amount": "500.00"},
+		h.authHeaders(map[string]string{"Idempotency-Key": "key-whole"}))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create = %d %s", rec.Code, rec.Body.String())
+	}
+	it := decode[intentResponse](t, rec).Intent
+	if it.Tag == "" || it.BaseAmount != 50000 || it.Amount%100 == 0 ||
+		it.Amount-it.BaseAmount < 1 || it.Amount-it.BaseAmount > 99 {
+		t.Fatalf("tag not applied to amount: %+v", it)
+	}
+	if got := it.Amount - it.BaseAmount; formatTagForTest(got) != it.Tag {
+		t.Fatalf("amount fraction %d != tag %q", got, it.Tag)
+	}
+	// Pre-tagged fraction is respected as the tag.
+	rec = h.request(http.MethodPost, "/v1/intents",
+		map[string]any{"external_ref": "order-pretagged", "provider": "instapay", "amount": "700.07"},
+		h.authHeaders(map[string]string{"Idempotency-Key": "key-pretagged"}))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create pretagged = %d %s", rec.Code, rec.Body.String())
+	}
+	it2 := decode[intentResponse](t, rec).Intent
+	if it2.Tag != "07" || it2.Amount != 70007 {
+		t.Fatalf("pre-tagged fraction not respected: %+v", it2)
+	}
+	// Same fraction again for same base -> tag conflict.
+	rec = h.request(http.MethodPost, "/v1/intents",
+		map[string]any{"external_ref": "order-pretagged-2", "provider": "instapay", "amount": "700.07"},
+		h.authHeaders(map[string]string{"Idempotency-Key": "key-pretagged-2"}))
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("duplicate fraction = %d %s, want 409", rec.Code, rec.Body.String())
+	}
+}
+
+func formatTagForTest(v int64) string {
+	if v < 10 {
+		return "0" + string(rune('0'+v))
+	}
+	return string(rune('0'+v/10)) + string(rune('0'+v%10))
+}
