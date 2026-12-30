@@ -1,0 +1,10 @@
+{
+  "name": "debit_ar",
+  "synthetic": true,
+  "text": "تم إرسال ٥٠ جنيه إلى سارة عادل",
+  "want": {
+    "status": "ignored_direction",
+    "direction": "debit",
+    "currency": "EGP"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "name": "debit_en",
+  "synthetic": true,
+  "text": "You sent 75.00 EGP to Sara Adel. Ref: WSL07",
+  "want": {
+    "status": "ignored_direction",
+    "direction": "debit",
+    "currency": "EGP"
+  }
+}
