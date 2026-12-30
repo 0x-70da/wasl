@@ -1,0 +1,17 @@
+# Binaries
+/wasl
+/bin/
+*.exe
+*.test
+*.out
+
+# Local state and secrets
+/data/
+.env
+*.key
+*.pem
+
+# Editor/OS files
+.DS_Store
+.idea/
+.vscode/
