@@ -67,8 +67,8 @@ func NewServer(cfg Config, st store.Store) (*Server, error) {
 	if cfg.APIKey == "" {
 		return nil, errors.New("api: API key required")
 	}
-	if len(cfg.DevicePubKey) != ed25519.PublicKeySize {
-		return nil, errors.New("api: device public key required (32-byte Ed25519)")
+	if len(cfg.DevicePubKey) != 0 && len(cfg.DevicePubKey) != ed25519.PublicKeySize {
+		return nil, errors.New("api: device public key must be 32-byte Ed25519 when set")
 	}
 	if cfg.Clock == nil {
 		cfg.Clock = systemClock{}
@@ -98,7 +98,7 @@ func NewServer(cfg Config, st store.Store) (*Server, error) {
 		cfg.MaxClockOffset = 15 * time.Minute
 	}
 	if len(cfg.AllowedSourcePackages) == 0 {
-		cfg.AllowedSourcePackages = []string{"com.instapay.android"}
+		cfg.AllowedSourcePackages = []string{"com.egyptianbanks.instapay"}
 	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -117,6 +117,7 @@ func NewServer(cfg Config, st store.Store) (*Server, error) {
 	s.mux.Handle("GET /v1/intents/{id}", s.auth(http.HandlerFunc(s.handleGetIntent)))
 	s.mux.Handle("POST /v1/intents/{id}/cancel", s.auth(http.HandlerFunc(s.handleCancelIntent)))
 	s.mux.Handle("POST /v1/events", s.auth(http.HandlerFunc(s.handleEvent)))
+	s.mux.Handle("POST /v1/devices/register", s.auth(http.HandlerFunc(s.handleRegisterDevice)))
 	s.mux.Handle("GET /v1/review-items", s.auth(http.HandlerFunc(s.handleListReviewItems)))
 	s.mux.Handle("POST /v1/review-items/{id}/confirm", s.auth(http.HandlerFunc(s.handleConfirmReview)))
 	s.mux.Handle("POST /v1/review-items/{id}/dismiss", s.auth(http.HandlerFunc(s.handleDismissReview)))
@@ -426,8 +427,19 @@ func (s *Server) handleEvent(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, http.StatusInternalServerError, "internal_error", "could not canonicalize event")
 		return
 	}
+	pubKey := s.cfg.DevicePubKey
+	_ = s.st.View(func(st *store.State) error {
+		if dev, ok := st.Devices[req.DeviceID]; ok {
+			if k, kerr := ParseDevicePublicKey(dev.PublicKey); kerr == nil {
+				pubKey = k
+			} else {
+				pubKey = nil
+			}
+		}
+		return nil
+	})
 	sig, err := base64.StdEncoding.DecodeString(req.Signature)
-	if err != nil || len(sig) != ed25519.SignatureSize || !ed25519.Verify(s.cfg.DevicePubKey, canonical, sig) {
+	if err != nil || len(sig) != ed25519.SignatureSize || len(pubKey) != ed25519.PublicKeySize || !ed25519.Verify(pubKey, canonical, sig) {
 		fail(w, r, http.StatusUnauthorized, "invalid_signature", "device signature verification failed")
 		return
 	}
@@ -471,6 +483,10 @@ func (s *Server) handleEvent(w http.ResponseWriter, r *http.Request) {
 			return nil
 		}
 		st.Nonces[req.Nonce] = now.Add(s.cfg.NonceTTL).Unix()
+		if dev, ok := st.Devices[req.DeviceID]; ok {
+			seen := now
+			dev.LastSeenAt = &seen
+		}
 
 		ev := &model.Event{
 			ID:                 model.NewID("evt"),
@@ -521,6 +537,90 @@ func (s *Server) handleEvent(w http.ResponseWriter, r *http.Request) {
 		status = http.StatusAccepted
 	}
 	writeJSON(w, status, resp)
+}
+
+const maxDevices = 16
+
+type registerDeviceRequest struct {
+	DeviceID  string `json:"device_id"`
+	PublicKey string `json:"public_key"`
+	Label     string `json:"label"`
+	Timestamp int64  `json:"timestamp"`
+	Signature string `json:"signature"`
+}
+
+// handleRegisterDevice pairs an Android agent: the device proves possession
+// of its Ed25519 private key by signing the registration envelope. Same
+// device_id+key is idempotent; a different key for an existing device_id is
+// a conflict (key rotation requires operator removal from state).
+func (s *Server) handleRegisterDevice(w http.ResponseWriter, r *http.Request) {
+	var req registerDeviceRequest
+	if err := decodeBody(r, &req); err != nil {
+		fail(w, r, http.StatusBadRequest, "invalid_json", "malformed request body")
+		return
+	}
+	req.DeviceID = strings.TrimSpace(req.DeviceID)
+	req.Label = strings.TrimSpace(req.Label)
+	if req.DeviceID == "" || len(req.DeviceID) > 128 || !safeRef(req.DeviceID) ||
+		len(req.Label) > 128 || req.Timestamp <= 0 {
+		fail(w, r, http.StatusBadRequest, "invalid_device", "device_id/label/timestamp missing or out of bounds")
+		return
+	}
+	pubKey, err := ParseDevicePublicKey(req.PublicKey)
+	if err != nil {
+		fail(w, r, http.StatusBadRequest, "invalid_public_key", "public_key must be base64 32-byte Ed25519")
+		return
+	}
+	now := s.cfg.Clock.Now().UTC()
+	if abs64(req.Timestamp-now.Unix()) > int64(s.cfg.TimestampWindow/time.Second) {
+		fail(w, r, http.StatusBadRequest, "timestamp_out_of_window", "registration timestamp outside \u00b15 minute window")
+		return
+	}
+	canonical, err := model.CanonicalRegistrationJSON(model.RegistrationEnvelope{
+		DeviceID: req.DeviceID, Label: req.Label, PublicKey: req.PublicKey, Timestamp: req.Timestamp,
+	})
+	if err != nil {
+		fail(w, r, http.StatusInternalServerError, "internal_error", "could not canonicalize registration")
+		return
+	}
+	sig, err := base64.StdEncoding.DecodeString(req.Signature)
+	if err != nil || len(sig) != ed25519.SignatureSize || !ed25519.Verify(pubKey, canonical, sig) {
+		fail(w, r, http.StatusUnauthorized, "invalid_signature", "proof-of-possession signature verification failed")
+		return
+	}
+	var device *model.Device
+	var replay bool
+	var appErr *apiError
+	err = s.st.Update(func(st *store.State) error {
+		if existing, ok := st.Devices[req.DeviceID]; ok {
+			if existing.PublicKey != req.PublicKey {
+				appErr = &apiError{http.StatusConflict, "device_key_conflict", "device_id already registered with a different key"}
+				return appErr
+			}
+			device, replay = existing, true
+			return nil
+		}
+		if len(st.Devices) >= maxDevices {
+			appErr = &apiError{http.StatusConflict, "device_limit", "maximum registered devices reached"}
+			return appErr
+		}
+		device = &model.Device{ID: req.DeviceID, PublicKey: req.PublicKey, Label: req.Label, CreatedAt: now}
+		st.Devices[req.DeviceID] = device
+		return nil
+	})
+	if appErr != nil {
+		fail(w, r, appErr.status, appErr.code, appErr.message)
+		return
+	}
+	if err != nil {
+		fail(w, r, http.StatusInternalServerError, "internal_error", "could not register device")
+		return
+	}
+	status := http.StatusCreated
+	if replay {
+		status = http.StatusOK
+	}
+	writeJSON(w, status, map[string]any{"device": device})
 }
 
 func (s *Server) handleListReviewItems(w http.ResponseWriter, r *http.Request) {

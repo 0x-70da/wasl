@@ -61,7 +61,7 @@ func creditEvent(id string, occurred time.Time, amountStr, sender, ref string) *
 		ID:            id,
 		EventHash:     "hash-" + id,
 		Provider:      "instapay",
-		SourcePackage: "com.instapay.android",
+		SourcePackage: "com.egyptianbanks.instapay",
 		OccurredAt:    occurred,
 		ReceivedAt:    occurred,
 		ParseStatus:   model.ParseStatusParsed,

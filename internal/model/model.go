@@ -134,6 +134,36 @@ func CanonicalEventJSON(env SignedEnvelope) ([]byte, error) {
 	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
 }
 
+// Device is a registered Android agent identity. PublicKey is base64
+// Ed25519 (32 bytes). The private key never leaves the phone.
+type Device struct {
+	ID         string     `json:"id"`
+	PublicKey  string     `json:"public_key"`
+	Label      string     `json:"label,omitempty"`
+	CreatedAt  time.Time  `json:"created_at"`
+	LastSeenAt *time.Time `json:"last_seen_at,omitempty"`
+}
+
+// RegistrationEnvelope is the canonical set of fields covered by the
+// proof-of-possession signature on device registration (alphabetical).
+type RegistrationEnvelope struct {
+	DeviceID  string `json:"device_id"`
+	Label     string `json:"label"`
+	PublicKey string `json:"public_key"`
+	Timestamp int64  `json:"timestamp"`
+}
+
+// CanonicalRegistrationJSON returns compact deterministic JSON for registration.
+func CanonicalRegistrationJSON(env RegistrationEnvelope) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(env); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
+}
+
 // ScoredCandidate records a candidate's scoring breakdown for manual review.
 type ScoredCandidate struct {
 	IntentID string `json:"intent_id"`

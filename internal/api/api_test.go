@@ -129,7 +129,7 @@ func (h *harness) makeEvent(text string, opts ...func(*eventPayload)) eventPaylo
 	p := eventPayload{
 		EventID:          id,
 		DeviceID:         "device-mvp-1",
-		SourcePackage:    "com.instapay.android",
+		SourcePackage:    "com.egyptianbanks.instapay",
 		OccurredAt:       h.clock.Now().UTC().Format(time.RFC3339),
 		NotificationText: text,
 		Timestamp:        h.clock.Now().Unix(),
@@ -624,5 +624,62 @@ func TestReviewConfirmAndDismiss(t *testing.T) {
 		ReviewItem model.ReviewItem `json:"review_item"`
 	}](t, rec).ReviewItem.Status != model.ReviewStatusDismissed {
 		t.Fatalf("dismiss = %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestDeviceRegistration(t *testing.T) {
+	// No env fallback key: registration is the only trust root.
+	h := newHarness(t, func(_ *matching.Config, acfg *Config) { acfg.DevicePubKey = nil })
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubB64 := base64.StdEncoding.EncodeToString(pub)
+	register := func(deviceID, keyB64 string, signKey ed25519.PrivateKey, ts int64) *httptest.ResponseRecorder {
+		canonical, err := model.CanonicalRegistrationJSON(model.RegistrationEnvelope{
+			DeviceID: deviceID, Label: "pixel", PublicKey: keyB64, Timestamp: ts,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h.request("POST", "/v1/devices/register", map[string]any{
+			"device_id": deviceID, "public_key": keyB64, "label": "pixel",
+			"timestamp": ts,
+			"signature": base64.StdEncoding.EncodeToString(ed25519.Sign(signKey, canonical)),
+		}, h.authHeaders(nil))
+	}
+	now := h.clock.Now().Unix()
+
+	// Bad proof of possession (signed by a different key) is rejected.
+	_, otherPriv, _ := ed25519.GenerateKey(rand.Reader)
+	if rec := register("phone-1", pubB64, otherPriv, now); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("bad PoP: got %d %s", rec.Code, rec.Body.String())
+	}
+	// Stale timestamp rejected.
+	if rec := register("phone-1", pubB64, priv, now-3600); rec.Code != http.StatusBadRequest {
+		t.Fatalf("stale ts: got %d %s", rec.Code, rec.Body.String())
+	}
+	// Happy path + idempotent replay.
+	if rec := register("phone-1", pubB64, priv, now); rec.Code != http.StatusCreated {
+		t.Fatalf("register: got %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := register("phone-1", pubB64, priv, now); rec.Code != http.StatusOK {
+		t.Fatalf("register replay: got %d %s", rec.Code, rec.Body.String())
+	}
+	// Same device_id with a different key conflicts.
+	pub2, priv2, _ := ed25519.GenerateKey(rand.Reader)
+	if rec := register("phone-1", base64.StdEncoding.EncodeToString(pub2), priv2, now); rec.Code != http.StatusConflict {
+		t.Fatalf("key conflict: got %d %s", rec.Code, rec.Body.String())
+	}
+	// Events signed by the registered key are accepted without env key.
+	h.priv = priv
+	ev := h.makeEvent("You received EGP 100.37 from Ahmed", func(p *eventPayload) { p.DeviceID = "phone-1" })
+	if rec := h.request("POST", "/v1/events", ev, h.authHeaders(nil)); rec.Code != http.StatusOK && rec.Code != http.StatusAccepted {
+		t.Fatalf("registered event: got %d %s", rec.Code, rec.Body.String())
+	}
+	// Unregistered device with no env fallback is rejected.
+	ev2 := h.makeEvent("You received EGP 100.37 from Ahmed", func(p *eventPayload) { p.DeviceID = "stranger" })
+	if rec := h.request("POST", "/v1/events", ev2, h.authHeaders(nil)); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("unregistered event: got %d %s", rec.Code, rec.Body.String())
 	}
 }
