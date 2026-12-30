@@ -19,7 +19,7 @@ var providers = map[string]Provider{
 		Name:                      "InstaPay",
 		SupportsFractionalAmounts: true,
 		ParserAvailable:           true,
-		AllowedSourcePackages:     []string{"com.instapay.android"},
+		AllowedSourcePackages:     []string{"com.egyptianbanks.instapay"},
 	},
 	"vodafone_cash": {
 		ID:                        "vodafone_cash",

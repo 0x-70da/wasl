@@ -62,7 +62,7 @@ func TestCanonicalEventJSON(t *testing.T) {
 		Nonce:              "nonce-1",
 		NotificationText:   "Received <100.07> EGP",
 		OccurredAt:         "2026-01-01T12:00:00Z",
-		SourcePackage:      "com.instapay.android",
+		SourcePackage:      "com.egyptianbanks.instapay",
 		Timestamp:          1767268800,
 	}
 	a, err := CanonicalEventJSON(env)
