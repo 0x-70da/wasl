@@ -1,0 +1,12 @@
+{
+  "name": "arabic_digits",
+  "synthetic": true,
+  "text": "وصلتك ١٢٣٫٤٥ جنيه من علي",
+  "want": {
+    "status": "parsed",
+    "direction": "credit",
+    "amount": "123.45",
+    "currency": "EGP",
+    "sender_hint": "علي"
+  }
+}
