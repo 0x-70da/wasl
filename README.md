@@ -1,8 +1,9 @@
-# Wasl (وصل) — MVP-1 backend
+# Wasl (وصل)
 
-Status: **in progress** (2026-12-30). Go stdlib only, no external modules.
+Status: **in progress** (2026-12-30). MVP-1 backend merged; MVP-2 Android
+agent (`android/`) in review. Backend is Go stdlib only, no external modules;
+the agent is Kotlin with zero AndroidX/third-party runtime dependencies.
 MIT, self-host first, no SMS in v1, **InstaPay only** in v1 (Vodafone Cash later).
-Android agent is a later milestone.
 
 ## Honest limits
 
@@ -12,9 +13,14 @@ Android agent is a later milestone.
   **SYNTHETIC** (`"synthetic": true`) until Mahmoud supplies real samples in
   Phase 0. The parser makes **no real-format claim** and will need calibration
   against real notifications.
-- MVP-1 assumes a **single registered device** whose Ed25519 public key is
-  supplied via `WASL_DEVICE_PUBKEY`. Package allowlist (`com.instapay.android`)
-  is a synthetic placeholder until real package names are confirmed.
+- Devices pair via `POST /v1/devices/register` (proof-of-possession
+  signature); `WASL_DEVICE_PUBKEY` remains an optional legacy fallback for a
+  single unregistered device. The default allowlist package
+  `com.egyptianbanks.instapay` is the real InstaPay Egypt app; a package name
+  alone is not proof of authenticity (a sideloaded fake can reuse it), which
+  is why amount tagging/reference/scoring and manual review still apply.
+- The Android agent has **not yet been verified on a real device** against
+  real InstaPay notifications (Phase 0 samples still owed).
 - Storage is a single-node embedded JSON file. It is suitable for MVP-1
   self-hosting, not for multi-node horizontal scaling.
 
@@ -29,6 +35,9 @@ internal/matching     tag allocation, deterministic signals, scoring, review fla
 internal/webhook      HMAC-SHA256 delivery, retry schedule, delivery log, SSRF guard
 internal/api          net/http handlers, Ed25519 ingestion, consistent error JSON
 internal/testutil     deterministic clock/sleeper helpers for tests
+android/              Kotlin agent: notification listener, Keystore-wrapped
+                      Ed25519 identity, SQLite offline queue, JobScheduler
+                      upload with backoff (see android/README.md)
 ```
 
 **Storage justification (stdlib-only):** `internal/store` defines a `Store`
@@ -50,7 +59,7 @@ device signs canonical compact JSON of `model.SignedEnvelope` (fields in
 alphabetical order: `clock_offset_seconds`, `device_id`, `event_id`, `nonce`,
 `notification_text`, `occurred_at`, `source_package`, `timestamp`) with Ed25519
 and sends the signature as base64 in `signature`. The server verifies against
-`WASL_DEVICE_PUBKEY`, enforces a ±5 minute timestamp window (adjusted by
+the registered device key (or the `WASL_DEVICE_PUBKEY` fallback), enforces a ±5 minute timestamp window (adjusted by
 `clock_offset_seconds`, bounded to ±15 minutes), rejects replayed nonces, and
 dedupes by `event_hash` (SHA-256 of device, package, occurred_at, text).
 
@@ -93,7 +102,8 @@ go test ./...
 go build ./...
 
 export WASL_API_KEY="replace-me"
-export WASL_DEVICE_PUBKEY="$(base64 -w0 /path/to/device.pub)"
+# optional legacy fallback; normally devices pair via /v1/devices/register
+# export WASL_DEVICE_PUBKEY="$(base64 -w0 /path/to/device.pub)"
 export WASL_ADDR=":8080"
 export WASL_DATA="./data/state.json"
 export WASL_WEBHOOK_SECRET="replace-me"
@@ -112,13 +122,13 @@ export WASL_WEBHOOK_URL="https://merchant.example.com/wasl/webhook"
 | `WASL_ADDR` | `:8080` | Listen address |
 | `WASL_DATA` | `./data/state.json` | JSON state file |
 | `WASL_API_KEY` | required | Bearer API key |
-| `WASL_DEVICE_PUBKEY` | required | base64 32-byte Ed25519 device public key |
+| `WASL_DEVICE_PUBKEY` | unset | optional legacy fallback: base64 32-byte Ed25519 device public key |
 | `WASL_WEBHOOK_URL` | unset (disabled) | Webhook receiver URL |
 | `WASL_WEBHOOK_SECRET` | unset | HMAC secret (required if URL set) |
 | `WASL_ALLOW_PRIVATE_WEBHOOKS` | unset | set `1` to allow private/loopback webhook URLs |
 | `WASL_WEBHOOK_RETRY_SCHEDULE` | `0,1m,5m,30m,2h,6h,24h` | comma-separated delays, first must be `0` |
 | `WASL_WEBHOOK_IDLE_POLL` | `1s` | Dispatcher idle poll |
-| `WASL_ALLOWED_SOURCE_PACKAGES` | `com.instapay.android` | comma-separated package allowlist |
+| `WASL_ALLOWED_SOURCE_PACKAGES` | `com.egyptianbanks.instapay` | comma-separated package allowlist |
 | `WASL_MAX_AMOUNT_PIASTERS` | `10000000` | Max intent amount (100,000 EGP) |
 | `WASL_TAG_COOLDOWN` | `24h` | Time a cancelled intent's tag stays reserved |
 | `WASL_TAG_MAX` | `99` | Maximum tag number (1..99) |
@@ -133,6 +143,7 @@ export WASL_WEBHOOK_URL="https://merchant.example.com/wasl/webhook"
 | `GET` | `/v1/intents/{id}` | Get intent |
 | `POST` | `/v1/intents/{id}/cancel` | Cancel pending intent (starts tag cooldown) |
 | `POST` | `/v1/events` | Ingest signed device notification |
+| `POST` | `/v1/devices/register` | Pair Android agent (proof-of-possession) |
 | `GET` | `/v1/review-items` | List reviews (`?status=open\|confirmed\|dismissed`) |
 | `POST` | `/v1/review-items/{id}/confirm` | Confirm review (`{intent_id, bind_sender}`) |
 | `POST` | `/v1/review-items/{id}/dismiss` | Dismiss review (`{reason}`) |

@@ -65,7 +65,7 @@ All run locally with Go 1.24.5:
 
 ## Known gaps
 
-- Parser fixtures and the allowed package name (`com.instapay.android`) are
+- Parser fixtures and the allowed package name (`com.egyptianbanks.instapay`) are
   synthetic until real Phase 0 samples arrive.
 - Single-device Ed25519 key only; no key rotation or multi-device registry.
 - Vodafone Cash is registered with `supports_fractional_amounts=false` but

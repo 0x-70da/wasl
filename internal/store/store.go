@@ -21,6 +21,7 @@ type State struct {
 	ReviewItems    map[string]*model.ReviewItem      `json:"review_items"`
 	Deliveries     map[string]*model.WebhookDelivery `json:"deliveries"`
 	SenderBindings map[string]*model.SenderBinding   `json:"sender_bindings"`
+	Devices        map[string]*model.Device          `json:"devices"`
 }
 
 func NewState() *State {
@@ -32,6 +33,7 @@ func NewState() *State {
 		ReviewItems:    make(map[string]*model.ReviewItem),
 		Deliveries:     make(map[string]*model.WebhookDelivery),
 		SenderBindings: make(map[string]*model.SenderBinding),
+		Devices:        make(map[string]*model.Device),
 	}
 }
 
@@ -65,6 +67,9 @@ func (s *State) Clone() (*State, error) {
 	}
 	if out.SenderBindings == nil {
 		out.SenderBindings = make(map[string]*model.SenderBinding)
+	}
+	if out.Devices == nil {
+		out.Devices = make(map[string]*model.Device)
 	}
 	return &out, nil
 }
@@ -121,6 +126,9 @@ func Open(path string) (*JSONFileStore, error) {
 		}
 		if s.state.SenderBindings == nil {
 			s.state.SenderBindings = fresh.SenderBindings
+		}
+		if s.state.Devices == nil {
+			s.state.Devices = fresh.Devices
 		}
 	} else if !os.IsNotExist(err) {
 		return nil, fmt.Errorf("store: read %s: %w", path, err)
